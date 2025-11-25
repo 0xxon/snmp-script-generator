@@ -4,9 +4,9 @@
 #include <net-snmp/config_api.h>
 #include <stdio.h>
 #include <string.h>
+#include <cjson/cJSON.h>
 
 /* default oid for testing - iftable */
-/* The OID for the table we want to inspect */
 #define IFTABLE_ENTRY_OID "1.3.6.1.2.1.2.2.1"
 
 const char* get_type_str(int type) {
@@ -53,7 +53,12 @@ int main() {
         return 1;
     }
 
-    printf("Children of %s (%s):\n", tree_node->label, IFTABLE_ENTRY_OID);
+    cJSON *root = cJSON_CreateObject();
+    cJSON_AddStringToObject(root, "parent_oid", IFTABLE_ENTRY_OID);
+    cJSON_AddStringToObject(root, "parent_label", tree_node->label);
+    cJSON *children = cJSON_CreateArray();
+    cJSON_AddItemToObject(root, "children", children);
+
 
     struct tree *child;
     for (child = tree_node->child_list; child; child = child->next_peer) {
@@ -63,14 +68,9 @@ int main() {
         memcpy(child_oid, oid_array, oid_array_len * sizeof(oid));
         child_oid[child_oid_len++] = child->subid;
 
-        char oid_buf[512];
-        snprint_objid(oid_buf, sizeof(oid_buf), child_oid, child_oid_len);
-
-        printf("  - %-20s (Sub-ID: %ld, Full OID: %s)\n", child->label, child->subid, oid_buf);
         char oid_buf_numeric[512];
         char oid_buf_text[512];
 
-        // Get numeric OID
         netsnmp_ds_set_int(NETSNMP_DS_LIBRARY_ID, NETSNMP_DS_LIB_OID_OUTPUT_FORMAT, NETSNMP_OID_OUTPUT_NUMERIC);
         snprint_objid(oid_buf_numeric, sizeof(oid_buf_numeric), child_oid, child_oid_len);
 
@@ -81,20 +81,32 @@ int main() {
         // Reset to default
         netsnmp_ds_set_int(NETSNMP_DS_LIBRARY_ID, NETSNMP_DS_LIB_OID_OUTPUT_FORMAT, 0);
 
-        printf("\n- %s:\n", child->label);
-        printf("  - OID (numeric):   %s\n", oid_buf_numeric);
-        printf("  - OID (textual):   %s\n", oid_buf_text);
-        printf("  - Sub-ID:          %ld\n", child->subid);
-        printf("  - Type:            %s\n", get_type_str(child->type));
+        cJSON *child_json = cJSON_CreateObject();
+        cJSON_AddStringToObject(child_json, "label", child->label);
+        cJSON_AddStringToObject(child_json, "oid_numeric", oid_buf_numeric);
+        cJSON_AddStringToObject(child_json, "oid_textual", oid_buf_text);
+        cJSON_AddNumberToObject(child_json, "sub_id", child->subid);
+        cJSON_AddStringToObject(child_json, "type", get_type_str(child->type));
+
 
         if (child->enums) {
-            printf("  - Enumerations:\n");
+            cJSON *enums_json = cJSON_CreateObject();
             struct enum_list *enums;
             for(enums = child->enums; enums; enums = enums->next) {
-                printf("    - %d: %s\n", enums->value, enums->label);
+                char enum_val_str[20];
+                sprintf(enum_val_str, "%d", enums->value);
+                cJSON_AddStringToObject(enums_json, enum_val_str, enums->label);
             }
+            cJSON_AddItemToObject(child_json, "enumerations", enums_json);
         }
+        cJSON_AddItemToArray(children, child_json);
     }
+
+    char *json_string = cJSON_Print(root);
+    printf("%s\n", json_string);
+
+    cJSON_Delete(root);
+    free(json_string);
 
     shutdown_mib();
 
