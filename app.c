@@ -3,12 +3,12 @@
 #include <net-snmp/output_api.h>
 #include <net-snmp/config_api.h>
 #include <stdio.h>
-#include <stdlib.h>
+#include <stdlib.h> // For qsort
 #include <string.h>
 #include <cjson/cJSON.h>
 
 /* default oid for testing - iftable */
-#define IFTABLE_ENTRY_OID "1.3.6.1.2.1.2.2.1"
+#define IFTABLE_ENTRY_OID_DEFAULT "1.3.6.1.2.1.2.2.1"
 #define MAX_CHILDREN 256 // Assuming a reasonable upper limit for children to avoid dynamic array resizing complexity
 
 const char* get_type_str(int type) {
@@ -34,7 +34,6 @@ const char* get_type_str(int type) {
     }
 }
 
-// Comparison function for qsort to sort cJSON objects by "sub_id"
 int compare_children_by_subid(const void *a, const void *b) {
     cJSON *json_a = *(cJSON **)a;
     cJSON *json_b = *(cJSON **)b;
@@ -43,8 +42,6 @@ int compare_children_by_subid(const void *a, const void *b) {
     cJSON *subid_b = cJSON_GetObjectItemCaseSensitive(json_b, "sub_id");
 
     if (!cJSON_IsNumber(subid_a) || !cJSON_IsNumber(subid_b)) {
-        // If sub_id is missing or not a number, consider them equal for sorting purposes
-        // or handle as an error if appropriate for your use case.
         return 0;
     }
 
@@ -57,8 +54,16 @@ int compare_children_by_subid(const void *a, const void *b) {
 }
 
 
-int main() {
+int main(int argc, char *argv[]) {
     init_snmp("snmpapp");
+
+    const char *target_oid;
+
+    if (argc > 1) {
+        target_oid = argv[1];
+    } else {
+        target_oid = IFTABLE_ENTRY_OID_DEFAULT;
+    }
 
     oid oid_array[MAX_OID_LEN];
     size_t oid_array_len;
@@ -66,25 +71,25 @@ int main() {
     struct tree *tree_node;
 
     oid_array_len = MAX_OID_LEN;
-    if (read_objid(IFTABLE_ENTRY_OID, oid_array, &oid_array_len) == 0) {
-        snmp_perror(IFTABLE_ENTRY_OID);
-        fprintf(stderr, "Error converting OID '%s' to subidentifier list.\n", IFTABLE_ENTRY_OID);
+    if (read_objid(target_oid, oid_array, &oid_array_len) == 0) {
+        snmp_perror(target_oid);
+        fprintf(stderr, "Error converting OID '%s' to numerical form.\n", target_oid);
         return 1;
     }
 
     tree_node = get_tree(oid_array, oid_array_len, get_tree_head());
     if (tree_node == NULL) {
-        fprintf(stderr, "Could not find a node for OID: %s\n", IFTABLE_ENTRY_OID);
+        fprintf(stderr, "Could not find a node for OID: %s\n", target_oid);
         return 1;
     }
 
     cJSON *root = cJSON_CreateObject();
-    cJSON_AddStringToObject(root, "parent_oid", IFTABLE_ENTRY_OID);
+    cJSON_AddStringToObject(root, "parent_oid", target_oid);
     cJSON_AddStringToObject(root, "parent_label", tree_node->label);
-    cJSON *children_array_json = cJSON_CreateArray(); // This will hold the sorted children
+    cJSON *children_array_json = cJSON_CreateArray();
 
 
-    cJSON *child_json_ptrs[MAX_CHILDREN]; // Temporary array to hold child JSON objects for sorting
+    cJSON *child_json_ptrs[MAX_CHILDREN];
     int num_children = 0;
 
     struct tree *child;
