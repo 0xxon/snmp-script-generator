@@ -3,11 +3,13 @@
 #include <net-snmp/output_api.h>
 #include <net-snmp/config_api.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <cjson/cJSON.h>
 
 /* default oid for testing - iftable */
 #define IFTABLE_ENTRY_OID "1.3.6.1.2.1.2.2.1"
+#define MAX_CHILDREN 256 // Assuming a reasonable upper limit for children to avoid dynamic array resizing complexity
 
 const char* get_type_str(int type) {
     switch (type) {
@@ -31,6 +33,29 @@ const char* get_type_str(int type) {
         default:                return "UNKNOWN";
     }
 }
+
+// Comparison function for qsort to sort cJSON objects by "sub_id"
+int compare_children_by_subid(const void *a, const void *b) {
+    cJSON *json_a = *(cJSON **)a;
+    cJSON *json_b = *(cJSON **)b;
+
+    cJSON *subid_a = cJSON_GetObjectItemCaseSensitive(json_a, "sub_id");
+    cJSON *subid_b = cJSON_GetObjectItemCaseSensitive(json_b, "sub_id");
+
+    if (!cJSON_IsNumber(subid_a) || !cJSON_IsNumber(subid_b)) {
+        // If sub_id is missing or not a number, consider them equal for sorting purposes
+        // or handle as an error if appropriate for your use case.
+        return 0;
+    }
+
+    double val_a = subid_a->valuedouble;
+    double val_b = subid_b->valuedouble;
+
+    if (val_a < val_b) return -1;
+    if (val_a > val_b) return 1;
+    return 0;
+}
+
 
 int main() {
     init_snmp("snmpapp");
@@ -56,12 +81,19 @@ int main() {
     cJSON *root = cJSON_CreateObject();
     cJSON_AddStringToObject(root, "parent_oid", IFTABLE_ENTRY_OID);
     cJSON_AddStringToObject(root, "parent_label", tree_node->label);
-    cJSON *children = cJSON_CreateArray();
-    cJSON_AddItemToObject(root, "children", children);
+    cJSON *children_array_json = cJSON_CreateArray(); // This will hold the sorted children
 
+
+    cJSON *child_json_ptrs[MAX_CHILDREN]; // Temporary array to hold child JSON objects for sorting
+    int num_children = 0;
 
     struct tree *child;
     for (child = tree_node->child_list; child; child = child->next_peer) {
+        if (num_children >= MAX_CHILDREN) {
+            fprintf(stderr, "Warning: Maximum number of children (%d) exceeded. Some children will not be processed.\n", MAX_CHILDREN);
+            break;
+        }
+
         oid child_oid[MAX_OID_LEN];
         size_t child_oid_len = oid_array_len;
 
@@ -99,8 +131,16 @@ int main() {
             }
             cJSON_AddItemToObject(child_json, "enumerations", enums_json);
         }
-        cJSON_AddItemToArray(children, child_json);
+        child_json_ptrs[num_children++] = child_json;
     }
+
+    qsort(child_json_ptrs, num_children, sizeof(cJSON *), compare_children_by_subid);
+
+    for (int i = 0; i < num_children; i++) {
+        cJSON_AddItemToArray(children_array_json, child_json_ptrs[i]);
+    }
+
+    cJSON_AddItemToObject(root, "children", children_array_json);
 
     char *json_string = cJSON_Print(root);
     printf("%s\n", json_string);
