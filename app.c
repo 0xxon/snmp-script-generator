@@ -1,16 +1,43 @@
 #include <net-snmp/net-snmp-config.h>
 #include <net-snmp/net-snmp-includes.h>
+#include <net-snmp/output_api.h>
+#include <net-snmp/config_api.h>
 #include <stdio.h>
 #include <string.h>
 
 /* default oid for testing - iftable */
+/* The OID for the table we want to inspect */
 #define IFTABLE_ENTRY_OID "1.3.6.1.2.1.2.2.1"
+
+const char* get_type_str(int type) {
+    switch (type) {
+        case TYPE_OTHER:        return "OTHER";
+        case TYPE_OBJID:        return "OBJID";
+        case TYPE_OCTETSTR:     return "OCTETSTR";
+        case TYPE_INTEGER:      return "INTEGER";
+        case TYPE_NETADDR:      return "NETADDR";
+        case TYPE_IPADDR:       return "IPADDR";
+        case TYPE_COUNTER:      return "COUNTER";
+        case TYPE_GAUGE:        return "GAUGE";
+        case TYPE_TIMETICKS:    return "TIMETICKS";
+        case TYPE_OPAQUE:       return "OPAQUE";
+        case TYPE_NULL:         return "NULL";
+        case TYPE_COUNTER64:    return "COUNTER64";
+        case TYPE_BITSTRING:    return "BITSTRING";
+        case TYPE_NSAPADDRESS:  return "NSAPADDRESS";
+        case TYPE_UINTEGER:     return "UINTEGER";
+        case TYPE_UNSIGNED32:   return "UNSIGNED32";
+        case TYPE_INTEGER32:    return "INTEGER32";
+        default:                return "UNKNOWN";
+    }
+}
 
 int main() {
     init_snmp("snmpapp");
 
     oid oid_array[MAX_OID_LEN];
     size_t oid_array_len;
+
     struct tree *tree_node;
 
     oid_array_len = MAX_OID_LEN;
@@ -40,6 +67,33 @@ int main() {
         snprint_objid(oid_buf, sizeof(oid_buf), child_oid, child_oid_len);
 
         printf("  - %-20s (Sub-ID: %ld, Full OID: %s)\n", child->label, child->subid, oid_buf);
+        char oid_buf_numeric[512];
+        char oid_buf_text[512];
+
+        // Get numeric OID
+        netsnmp_ds_set_int(NETSNMP_DS_LIBRARY_ID, NETSNMP_DS_LIB_OID_OUTPUT_FORMAT, NETSNMP_OID_OUTPUT_NUMERIC);
+        snprint_objid(oid_buf_numeric, sizeof(oid_buf_numeric), child_oid, child_oid_len);
+
+        // Get textual OID
+        netsnmp_ds_set_int(NETSNMP_DS_LIBRARY_ID, NETSNMP_DS_LIB_OID_OUTPUT_FORMAT, NETSNMP_OID_OUTPUT_FULL);
+        snprint_objid(oid_buf_text, sizeof(oid_buf_text), child_oid, child_oid_len);
+
+        // Reset to default
+        netsnmp_ds_set_int(NETSNMP_DS_LIBRARY_ID, NETSNMP_DS_LIB_OID_OUTPUT_FORMAT, 0);
+
+        printf("\n- %s:\n", child->label);
+        printf("  - OID (numeric):   %s\n", oid_buf_numeric);
+        printf("  - OID (textual):   %s\n", oid_buf_text);
+        printf("  - Sub-ID:          %ld\n", child->subid);
+        printf("  - Type:            %s\n", get_type_str(child->type));
+
+        if (child->enums) {
+            printf("  - Enumerations:\n");
+            struct enum_list *enums;
+            for(enums = child->enums; enums; enums = enums->next) {
+                printf("    - %d: %s\n", enums->value, enums->label);
+            }
+        }
     }
 
     shutdown_mib();
