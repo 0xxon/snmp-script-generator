@@ -40,6 +40,25 @@ def map_snmp_type(snmp_type):
 
     return mapping.get(snmp_type, snmp_type)
 
+def enum_map_snmp_type(snmp_type):
+    mapping = {
+        'OBJID':   'SNMP::Table::OID',
+        'OCTETSTR':     'SNMP::Table::OCTETS',
+        'INTEGER':     'SNMP::Table::SIGNED',
+        'INTEGER32':     'SNMP::Table::SIGNED',
+        'INTEGER64':     'SNMP::Table::SIGNED',
+        'NETADDR':   'subnet',
+        'IPADDR': 'SNMP::Table::ADDRESS',
+        'COUNTER':  'SNMP::Table::UNSIGNED',
+        'COUNTER64':  'SNMP::Table::UNSIGNED',
+        'GAUGE': 'SNMP::Table::UNSIGNED',
+        'TIMETICKS': 'SNMP::Table::UNSIGNED'
+    }
+    if snmp_type not in mapping:
+        raise ValueError(f"Unknown SNMP type encountered: {snmp_type}")
+
+    return mapping.get(snmp_type, snmp_type)
+
 def entry_to_table(value):
     if not value or not isinstance(value, str):
         return value
@@ -51,6 +70,7 @@ def entry_to_table(value):
 env = Environment(loader=FileSystemLoader(os.getcwd()))
 
 env.filters['map_type'] = map_snmp_type
+env.filters['enum_map_type'] = enum_map_snmp_type
 env.filters['entry_to_table'] = entry_to_table
 
 try:

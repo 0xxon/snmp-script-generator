@@ -44,7 +44,7 @@ export {
 global expire_{{ my_label | lower }}: function(data: table[int] of {{ my_label }}, idx: int): interval;
 
 redef record SNMP::Info += {
-	ifTable: table[int] of {{ my_label }} &default=table() &read_expire=10secs &expire_func=expire_{{ my_label | lower }};
+	{{ my_tablelow }}: table[int] of {{ my_label }} &default=table() &read_expire=10secs &expire_func=expire_{{ my_label | lower }};
 };
 
 function expire_{{ my_label | lower }}(t: table[int] of {{ my_label }}, idx: int): interval
@@ -70,25 +70,24 @@ function init_{{ my_label | lower }}(c: connection, index: int, flush: bool): {{
 event zeek_init()
 	{
 	Log::create_stream(LOG_{{ my_tablecap }}, Log::Stream($columns={{ my_label }}, $path="snmp_{{ my_tablecap | lower }}"));
-
-{% for item in children -%}
+{% for item in children %}
 	# {{ item.label }}
-	SNMP::Table::register_column("{{ item.oid_numeric[1:] }}", SNMP::Table::ANY, function(c: connection, index: int, value: SNMP::ObjectValue) {
+	SNMP::Table::register_column("{{ item.oid_numeric[1:] }}", {{ item.type | enum_map_type }}, function(c: connection, index: int, value: SNMP::ObjectValue) {
 		local entry = init_{{ my_label | lower }}(c, index, F);
 		{%- set mapped_type = item.type | map_type %}
 			{%- if mapped_type == 'int' %}
-		if ( value?$signed )
-			entry${{ item.label }} = value$signed;
+		entry${{ item.label }} = value$signed;
+			{%- elif mapped_type == 'addr' %}
+		entry${{ item.label }} = value$address;
 			{%- elif mapped_type == 'count' %}
-		if ( value?$unsigned )
-			entry${{ item.label }} = value$unsigned;
+		entry${{ item.label }} = value$unsigned;
+			{%- elif mapped_type == 'string' and item.type == 'OBJID' %}
+		entry${{ item.label }} = value$oid;
 			{%- elif mapped_type == 'string' and item.label == 'ifPhysAddress' %}
-		if ( value?$octets )
-			entry${{ item.label }} = bytestring_to_hexstr(value$octets);
+		entry${{ item.label }} = bytestring_to_hexstr(value$octets);
 			{%- elif mapped_type == 'string' %}
-		if ( value?$octets )
-			entry${{ item.label }} = value$octets;
-			{%- endif -%}
+		entry${{ item.label }} = value$octets;
+			{%- endif %}
 	} );
 {% endfor -%}
 	}
