@@ -1,4 +1,4 @@
-{# 
+{#
 {% for item in children recursive -%}
 {% if item.enumerations %}
 DATA TYPE: {{ item.label }}Enum
@@ -15,12 +15,17 @@ DATA TYPE: {{ item.label }}Enum
 
 # @load ./main
 
-module SNMP::IfTable;
+{%- set my_label = parent_label[0] | upper ~ parent_label[1:] %}
+{%- set my_tablecap = parent_label | entry_to_table %}
+{%- set my_tablelow = my_tablecap[0] | lower ~ my_tablecap[1:] %}
+
+
+module SNMP::{{ parent_label | entry_to_table }};
 
 export {
-	redef enum Log::ID += { LOG_IfTable };
+	redef enum Log::ID += { LOG_{{ my_tablecap }} };
 
-	type {{ parent_label[0] | upper ~ parent_label[1:] }}: record {
+	type {{ my_label }}: record {
 		# Timestamp of first packet containing data for this line of the table
 		ts: time &log &default=network_time();
 		## The unique ID for the connection.
@@ -28,45 +33,45 @@ export {
 		## The connection's 5-tuple of addresses/ports (ports inherently
 		## include transport protocol information)
 		id: conn_id &log;
-		oidindex: int;
+		oidindex: int &log;
 {% for item in children -%}
 {{ 	'\t''\t'	}}{{ item.label }}: {{ item.type | map_type }} &log &optional;
 {% endfor -%}
 	};
 }
 
-global expire_ifentry: function(data: table[int] of IfEntry, idx: int): interval;
+global expire_{{ my_label | lower }}: function(data: table[int] of {{ my_label }}, idx: int): interval;
 
 redef record SNMP::Info += {
-	ifTable: table[int] of IfEntry &default=table() &read_expire=10secs &expire_func=expire_ifentry;
+	ifTable: table[int] of {{ my_label }} &default=table() &read_expire=10secs &expire_func=expire_{{ my_label | lower }};
 };
 
-function expire_ifentry(t: table[int] of IfEntry, idx: int): interval
+function expire_{{ my_label | lower }}(t: table[int] of {{ my_label }}, idx: int): interval
 	{
-	Log::write(LOG_IfTable, t[idx]);
+	Log::write(LOG_{{ parent_label | entry_to_table }}, t[idx]);
 
 	return 0secs;
 	}
 
 event zeek_init()
 	{
-	Log::create_stream(LOG_IfTable, Log::Stream($columns=IfEntry, $path="snmp_iftable"));
+	Log::create_stream(LOG_{{ my_tablecap }}, Log::Stream($columns={{ my_label }}, $path="snmp_{{ my_tablecap | lower }}"));
 	}
 
-function init_ifentry(c: connection, index: int, flush: bool): IfEntry
+function init_{{ my_label | lower }}(c: connection, index: int, flush: bool): {{ my_label }}
 	{
-	if ( index in c$snmp$ifTable )
+	if ( index in c$snmp${{ my_tablelow }} )
 		if ( flush )
-			Log::write(LOG_IfTable, c$snmp$ifTable[index]);
+			Log::write(LOG_{{ my_tablecap }}, c$snmp${{ my_tablelow }}[index]);
 		else
-			return c$snmp$ifTable[index];
+			return c$snmp${{ my_tablelow }}[index];
 
-	local entry = IfEntry($oidindex = index, $uid=c$uid, $id=c$id);
-	c$snmp$ifTable[index] = entry;
+	local entry = {{ my_label }}($oidindex = index, $uid=c$uid, $id=c$id);
+	c$snmp${{ my_tablelow }}[index] = entry;
 	return entry;
 	}
 
-function ParseIfTable(c: connection, b: SNMP::Binding)
+function Parse{{ my_tablecap }}(c: connection, b: SNMP::Binding)
 	{
 	# OID has to be checked before
 	# table index
@@ -86,7 +91,7 @@ function ParseIfTable(c: connection, b: SNMP::Binding)
 	local column_id = split_oid[0];
 	local index = to_int(split_oid[2]);
 
-	local entry = init_ifentry(c, index, column_id == "1");
+	local entry = init_{{ my_label | lower }}(c, index, column_id == "1");
 
 	switch ( column_id )
 		{
@@ -99,6 +104,9 @@ function ParseIfTable(c: connection, b: SNMP::Binding)
 			{%- elif mapped_type == 'count' %}
 		if ( b$value?$unsigned )
 			entry${{ item.label }} = b$value$unsigned;
+			{%- elif mapped_type == 'string' and item.label == 'ifPhysAddress' %}
+		if ( b$value?$octets )
+			entry${{ item.label }} = bytestring_to_hexstr(b$value$octets);
 			{%- elif mapped_type == 'string' %}
 		if ( b$value?$octets )
 			entry${{ item.label }} = b$value$octets;
@@ -114,11 +122,6 @@ function ParseIfTable(c: connection, b: SNMP::Binding)
 	#print entry;
 	}
 
-event snmp_get_bulk_request(c: connection, is_orig: bool, header: SNMP::Header, pdu: SNMP::BulkPDU) &priority=5
-	{
-	#print "request", pdu;
-	}
-
 event snmp_response(c: connection, is_orig: bool, header: SNMP::Header, pdu: SNMP::PDU) &priority=5
 	{
 	# print header, pdu;
@@ -126,7 +129,7 @@ event snmp_response(c: connection, is_orig: bool, header: SNMP::Header, pdu: SNM
 		{
 		# ifTable
 		if ( sub_bytes(binding$oid, 0, 18) == "1.3.6.1.2.1.2.2.1." )
-			ParseIfTable(c, binding);
+			Parse{{ my_tablecap }}(c, binding);
 		}
 	}
 

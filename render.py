@@ -40,9 +40,18 @@ def map_snmp_type(snmp_type):
 
     return mapping.get(snmp_type, snmp_type)
 
+def entry_to_table(value):
+    if not value or not isinstance(value, str):
+        return value
+    if value.endswith("Entry"):
+        value = value[:-5]
+    value = value + "Table"
+    return value[0].upper() + value[1:]
+
 env = Environment(loader=FileSystemLoader(os.getcwd()))
 
 env.filters['map_type'] = map_snmp_type
+env.filters['entry_to_table'] = entry_to_table
 
 try:
     template = env.get_template(args.template)
